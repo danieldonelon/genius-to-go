@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<pre id="out">running</pre>
+<script>
+addEventListener("unhandledrejection", (event) => {
+  const reason = event.reason;
+  document.getElementById("out").textContent = `ERROR ${reason && (reason.stack || reason.message || reason)}`;
+  document.title = "ERROR";
+});
+</script>
+<script type="module">
+import { readPdf } from "../pdf-book.js";
+import { chunkForSpeech, stripRunningText } from "../text.js";
+
+const failures = [];
+const check = (name, cond) => {
+  if (!cond) failures.push(name);
+};
+
+let book;
+try {
+const response = await fetch("../sample/genius-sample.pdf");
+book = await readPdf(await response.arrayBuffer());
+} catch (error) {
+  document.getElementById("out").textContent = `ERROR ${error && (error.stack || error.message || error)}`;
+  document.title = "ERROR";
+  throw error;
+}
+const titles = book.chapters.map((chapter) => chapter.title);
+const textOf = (title) => {
+  const chapter = book.chapters.find((item) => item.title === title);
+  return book.pages.slice(chapter.page, chapter.endPage).join(" ");
+};
+const arrival = textOf("Arrival");
+const library = textOf("The Library");
+const departure = textOf("Departure");
+
+check("metadata title", book.title === "Genius Sample");
+check("has Arrival", titles.includes("Arrival"));
+check("has The Library", titles.includes("The Library"));
+check("has The Lamp", titles.includes("The Lamp"));
+check("has Departure", titles.includes("Departure"));
+check("lamp is nested", book.chapters.find((chapter) => chapter.title === "The Lamp")?.depth === 1);
+check("arrival lantern", /lantern/i.test(arrival));
+check("arrival joined hyphen", /reading the first page/i.test(arrival));
+check("arrival dropped soft hyphen", !/read-/.test(arrival));
+check("arrival skips later chapter", !/pulled away/i.test(arrival));
+check("header stripped", !/SAMPLE HEADER/i.test(arrival) && !/SAMPLE HEADER/i.test(departure));
+check("column order", library.indexOf("stacks") !== -1 && library.indexOf("lamp") > library.indexOf("stacks"));
+check("departure text", /pulled away/i.test(departure));
+const chunks = chunkForSpeech(`${arrival} ${"word ".repeat(80)}`, 1);
+check("chunks bounded", chunks.length > 1 && chunks.every((chunk) => chunk.length <= 180));
+const stripped = stripRunningText(["SAMPLE HEADER\nHello", "SAMPLE HEADER\nThere", "SAMPLE HEADER\nFriend"]);
+check("strip helper", stripped.every((page) => !page.includes("SAMPLE HEADER")) && /Hello/.test(stripped.join(" ")));
+
+const report = {
+  titles,
+  arrival,
+  library,
+  departure,
+  failures,
+};
+document.getElementById("out").textContent = `${failures.length ? "FAIL" : "PASS"}\n${JSON.stringify(report, null, 2)}`;
+document.title = failures.length ? "FAIL" : "PASS";
+</script>
